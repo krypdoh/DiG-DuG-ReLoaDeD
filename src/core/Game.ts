@@ -24,7 +24,8 @@ import { SETTING_LABELS, loadSettings, saveSettings, type SettingName } from './
 import { LEVEL_MAX, ToggleMenu } from '../ui/ToggleMenu';
 import { audio, type SfxName } from './sound';
 import type { DeathCause, Effects, GameCtx, GameMode } from './types';
-import { biomeForRound } from '../world/Biomes';
+import { biomeForRound, isCoalRound } from '../world/Biomes';
+import { CoalHeat, type FireHit } from '../world/CoalHeat';
 import { DirtGrid } from '../world/DirtGrid';
 import { Flood, type FluidKind, type HoleSpawn } from '../world/Flood';
 import { generateLevel } from '../world/Level';
@@ -113,6 +114,7 @@ export class Game implements GameCtx, SceneState {
   mode: GameMode = 'title';
   readonly dirt = new DirtGrid();
   readonly flood = new Flood(this.dirt);
+  readonly coalHeat = new CoalHeat();
   /** This round's hidden water/magma hole, if any. */
   hole: HoleSpawn | null = null;
   readonly player = new Player();
@@ -430,6 +432,7 @@ export class Game implements GameCtx, SceneState {
     this.combo = 0;
     this.attract = scene;
     this.clearHole();
+    this.coalHeat.reset();
     const cast = scene.setup(this);
     this.enemies = cast.enemies;
     this.rocks = cast.rocks;
@@ -514,6 +517,8 @@ export class Game implements GameCtx, SceneState {
     }
     this.rocks = rocks.map((r) => new Rock(r.x, r.y, r.shape));
     this.clearHole();
+    if (!this.bonusKind && isCoalRound(this.round)) this.coalHeat.begin();
+    else this.coalHeat.reset();
     this.buriedGems = gems.map((g) => ({ ...g }));
     this.pickups = [];
     this.renderer.clearEffects();
@@ -777,6 +782,7 @@ export class Game implements GameCtx, SceneState {
         this.player.update(this, input);
         for (const r of this.rocks) r.update(this);
         this.revealGems();
+        this.tickCoal(false);
         if (this.player.deathT === 80 && this.player.deathCause !== 'rock') {
           this.fx.shards(this.player.cx, this.player.cy, HERO_SHARDS, 50, 1.2);
         }
@@ -926,6 +932,7 @@ export class Game implements GameCtx, SceneState {
     for (const r of this.rocks) r.update(this);
     this.revealGems();
     this.tickHole();
+    this.tickCoal(true);
 
     if (p.state === 'alive') {
       for (const e of this.enemies) {
@@ -1351,6 +1358,38 @@ export class Game implements GameCtx, SceneState {
     }
   }
 
+  /** Coal heat: magma and Fygar fire ignite solid coal, heat spreads, hot cells smoke and kill. */
+  private tickCoal(lethal: boolean): void {
+    if (!this.coalHeat.active) return;
+    const fires: FireHit[] = [];
+    for (const e of this.enemies) {
+      if (e instanceof Fygar) {
+        const f = e.fireRect();
+        if (f) fires.push(f);
+      }
+    }
+    this.coalHeat.update(this.dirt, this.flood, fires);
+    if (this.tick % 3 === 0) {
+      for (let r = 2; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const h = this.coalHeat.heatAt(c, r);
+          if (h <= 0) continue;
+          if ((c * 3 + r * 5 + this.tick) % 11 !== 0) continue;
+          this.fx.smoke(c * CELL + 8, r * CELL + 6, h);
+        }
+      }
+    }
+    if (!lethal) return;
+    const p = this.player;
+    if (p.state === 'alive' && this.coalHeat.burns(p.x, p.y)) this.killPlayer('heat');
+    for (const e of this.enemies) {
+      if (!e.active || e.state === 'crushed') continue;
+      if (!this.coalHeat.burns(e.x, e.y)) continue;
+      e.state = 'dead';
+      this.fx.shards(e.cx, e.cy, [0xff6a22, 0x3a3a40, 0xffc060, 0x1a1a1e], 30, 1);
+    }
+  }
+
   private springHole(hole: HoleSpawn): void {
     this.holeSprung = true;
     this.holeRevealT = 0;
@@ -1366,6 +1405,11 @@ export class Game implements GameCtx, SceneState {
     if (!this.hole) return;
     if (kind) this.hole.kind = kind;
     this.dirt.carveBox(this.hole.x, this.hole.y);
+  }
+
+  /** DEV: light one coal cell so heat spread can be checked without magma. */
+  debugIgniteCoal(c: number, r: number): void {
+    this.coalHeat.ignite(c, r);
   }
 
   /** Uncover buried gems whose cell is now open from digging or a falling rock. */

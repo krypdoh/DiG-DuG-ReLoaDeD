@@ -1,5 +1,6 @@
 import { CELL, COLS, DIRT_TOP_ROW, DOWN, LEFT, RIGHT, ROWS, UP, stratumOfRow, type Dir } from '../core/constants';
 import { Rng } from '../core/rng';
+import { isCoalRound } from './Biomes';
 import type { DirtGrid } from './DirtGrid';
 import type { HoleSpawn } from './Flood';
 
@@ -125,7 +126,8 @@ export function generateLevel(round: number, dirt: DirtGrid): LevelLayout {
   // One hidden water or magma hole in untouched dirt of the bottom stratum.
   let hole: HoleSpawn | null = null;
   if (round >= FIRST_HOLE_ROUND) {
-    const kind = rng.next() < 0.5 ? 'water' : 'magma';
+    // Coal rounds always hide magma so heat can actually start; other rounds stay 50/50.
+    const kind = isCoalRound(round) ? 'magma' : rng.next() < 0.5 ? 'water' : 'magma';
     for (let attempt = 0; attempt < 400 && !hole; attempt++) {
       const c = rng.int(0, COLS - 1);
       const r = rng.int(ROWS - 4, ROWS - 1);

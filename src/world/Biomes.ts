@@ -92,17 +92,47 @@ const GOLD: Biome = {
   flecks: true,
 };
 
+/** Black coal with a little very dark grey, charred grass, and an ember-night sky. */
+const COAL: Biome = {
+  name: 'COAL',
+  strata: [0x2c2c30, 0x1c1c20, 0x121214, 0x0a0a0c],
+  grass: 0x2a2c28,
+  sky: ['#050508', '#101014', '#1a1210', '#0a0808', '#040406'],
+  background: 0x050508,
+  bedrock: 0x08080a,
+  flecks: true,
+};
+
+/** Coal replaces the usual biome on every 13th round. */
+export function isCoalRound(round: number): boolean {
+  return round > 0 && round % 13 === 0;
+}
+
+/**
+ * Rare biomes keep their 30-round cadence. If a scheduled toxic or gold round
+ * is also coal, coal wins and that one rare biome moves to the next round.
+ * Later rares stay on the original 14+30k / 19+30k cadence (104→toxic 105,
+ * then 134 is toxic again; 169→gold 170, then 199 is gold again).
+ */
+function rareOnRound(round: number, first: number): boolean {
+  if (round >= first && (round - first) % 30 === 0 && !isCoalRound(round)) return true;
+  const prev = round - 1;
+  return prev >= first && (prev - first) % 30 === 0 && isCoalRound(prev);
+}
+
 /**
  * Named descent that repeats every 10 rounds. The rare biomes take over one
  * slot of a 30-round cycle each: TOXIC replaces the second CLAY round of the
  * second descent (14, 44, ...), GOLD the second CRYSTAL round of the same descent (19, 49, ...).
+ * Coal takes every 13th round and is never displaced by a rare biome.
  */
 export function biomeForRound(round: number): Biome {
-  const r = Math.max(1, round) - 1;
+  const n = Math.max(1, round);
+  if (isCoalRound(n)) return COAL;
+  if (rareOnRound(n, 14)) return TOXIC;
+  if (rareOnRound(n, 19)) return GOLD;
+  const r = n - 1;
   const slot = (r % 10) + 1;
-  const descent = Math.floor(r / 10) % 3;
-  if (slot === 4 && descent === 1) return TOXIC;
-  if (slot === 9 && descent === 1) return GOLD;
   if (slot <= 2) return TOPSOIL;
   if (slot <= 4) return CLAY;
   if (slot <= 6) return STONE;

@@ -11,11 +11,13 @@ import type { BonusKind } from '../world/BonusRounds';
 export interface Effects {
   shards(px: number, py: number, colors: readonly number[], count: number, power: number): void;
   debris(px: number, py: number): void;
+  /** Rising soot from a heated coal cell; `heat` is 0-1 and tints the puff. */
+  smoke(px: number, py: number, heat: number): void;
   popup(px: number, py: number, text: string, color: number): void;
   shake(amount: number): void;
 }
 
-export type DeathCause = 'enemy' | 'fire' | 'rock' | 'water' | 'magma';
+export type DeathCause = 'enemy' | 'fire' | 'rock' | 'water' | 'magma' | 'heat';
 
 export type GameMode =
   | 'title'

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CELL, COLS, DIRT_TOP_ROW, ROWS, SUB } from '../core/constants';
 import { biomeForRound } from '../world/Biomes';
+import type { CoalHeat } from '../world/CoalHeat';
 import { DirtGrid, SH, SW } from '../world/DirtGrid';
 import {
   krypdohVisible,
@@ -58,6 +59,8 @@ export class DirtRenderer {
   private readonly plateTex: THREE.DataTexture;
   private readonly plateData = new Uint8Array(SW * DIRT_SH * 4);
   private readonly blockColor = new Uint32Array(SW * SH);
+  /** Palette color before coal heat is applied. */
+  private readonly baseColor = new Uint32Array(SW * SH);
   /** Instance slot drawing each block as a box, or -1. */
   private readonly slotOf = new Int32Array(SW * SH).fill(-1);
   private readonly freeSlots: number[] = [];
@@ -74,6 +77,8 @@ export class DirtRenderer {
   private readonly graffitiTex: THREE.CanvasTexture;
   private readonly graffitiCanvas: HTMLCanvasElement;
   private version = -1;
+  private heatVersion = -1;
+  private readonly lastHeat = new Float32Array(COLS * ROWS);
   private graffitiPaint: GraffitiPaint | null = null;
   private graffitiRound = 1;
   private readonly m = new THREE.Matrix4();
@@ -185,6 +190,7 @@ export class DirtRenderer {
         else if (r < brightCut) c = shade(base, brightAmt);
         const dy = sy - TOP_SY;
         if (dy < K || (dy < 2 * K && hash(Math.floor(sx / K), 7, round) > 0.55)) c = shade(biome.grass, 0.9 + r * 0.25);
+        this.baseColor[sy * SW + sx] = c;
         this.blockColor[sy * SW + sx] = c;
         const o = this.plateOffset(sx, sy);
         this.plateData[o] = (c >> 16) & 0xff;
@@ -206,6 +212,51 @@ export class DirtRenderer {
     this.upload();
     this.dirt.dirty.length = 0;
     this.version = this.dirt.version;
+    this.heatVersion = -1;
+    this.lastHeat.fill(0);
+  }
+
+  /** Shift closed voxels in heated coal cells toward glowing red/orange. */
+  applyHeat(heat: CoalHeat | null): void {
+    const ver = heat?.active ? heat.version : 0;
+    if (ver === this.heatVersion) return;
+    this.heatVersion = ver;
+    const ctx = this.backCanvas.getContext('2d')!;
+    let painted = false;
+    for (let r = DIRT_TOP_ROW; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const h = heat?.active ? heat.heatAt(c, r) : 0;
+        const iCell = r * COLS + c;
+        if (h === this.lastHeat[iCell]) continue;
+        this.lastHeat[iCell] = h;
+        const sx0 = c * CELL_SUBS;
+        const sy0 = r * CELL_SUBS;
+        for (let sy = sy0; sy < sy0 + CELL_SUBS && sy < SH; sy++) {
+          if (sy < TOP_SY) continue;
+          for (let sx = sx0; sx < sx0 + CELL_SUBS && sx < SW; sx++) {
+            const i = sy * SW + sx;
+            const col = h > 0 ? heatTint(this.baseColor[i], h) : this.baseColor[i];
+            if (col === this.blockColor[i]) continue;
+            this.blockColor[i] = col;
+            const o = this.plateOffset(sx, sy);
+            this.plateData[o] = (col >> 16) & 0xff;
+            this.plateData[o + 1] = (col >> 8) & 0xff;
+            this.plateData[o + 2] = col & 0xff;
+            this.plateDirty = true;
+            ctx.fillStyle = `#${col.toString(16).padStart(6, '0')}`;
+            ctx.fillRect(sx, sy - TOP_SY, 1, 1);
+            const slot = this.slotOf[i];
+            if (slot >= 0) {
+              this.mesh.setColorAt(slot, this.col.setHex(col));
+              this.markSlot(slot);
+            }
+            painted = true;
+          }
+        }
+      }
+    }
+    if (painted) this.backTex.needsUpdate = true;
+    this.upload();
   }
 
   /** Byte offset of a block in the plate texture (row 0 is the bottom). */
@@ -328,8 +379,8 @@ export class DirtRenderer {
     if (slot < 0) {
       slot = this.freeSlots.pop() ?? this.usedSlots++;
       this.slotOf[b] = slot;
-      this.mesh.setColorAt(slot, this.col.setHex(this.blockColor[b]));
     }
+    this.mesh.setColorAt(slot, this.col.setHex(this.blockColor[b]));
     const zs = strip ? STRIP_DEPTH : DEPTH;
     this.m.makeScale(VOX, VOX, zs);
     this.m.setPosition((sx * SUB + SUB / 2) / CELL - COLS / 2, ROWS / 2 - (sy * SUB + SUB / 2) / CELL, DEPTH / 2 - zs / 2);
@@ -341,14 +392,16 @@ export class DirtRenderer {
   colorAt(px: number, py: number): number {
     const sx = Math.max(0, Math.min(SW - 1, Math.floor(px / SUB)));
     const sy = Math.max(TOP_SY, Math.min(SH - 1, Math.floor(py / SUB)));
-    return this.colors[this.stratumOfSub[sy * SW + sx]];
+    return this.blockColor[sy * SW + sx] || this.colors[this.stratumOfSub[sy * SW + sx]];
   }
 
-  sync(round: number): void {
+  sync(round: number, heat: CoalHeat | null = null): void {
     if (this.version !== this.dirt.version) {
       this.rebuild(round);
+      this.applyHeat(heat);
       return;
     }
+    this.applyHeat(heat);
     if (!this.dirt.dirty.length) return;
     const touched = new Set<number>();
     for (const i of this.dirt.dirty) {
@@ -367,4 +420,24 @@ export class DirtRenderer {
     this.upload();
     this.revealGraffiti();
   }
+}
+
+function heatTint(base: number, heat: number): number {
+  const t = Math.min(1, Math.max(0, heat));
+  const glow = t < 0.55 ? 0xc42810 : 0xff8a28;
+  const mix = 0.35 + t * 0.65;
+  return lerpHex(base, glow, mix);
+}
+
+function lerpHex(a: number, b: number, t: number): number {
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(ar + (br - ar) * t);
+  const g = Math.round(ag + (bg - ag) * t);
+  const bl = Math.round(ab + (bb - ab) * t);
+  return (r << 16) | (g << 8) | bl;
 }

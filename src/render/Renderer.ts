@@ -20,6 +20,7 @@ import { DigDugConstellation } from './Constellation';
 import { FloodView } from './FloodView';
 import { Fireworks } from './Fireworks';
 import type { Flood, HoleSpawn } from '../world/Flood';
+import type { CoalHeat } from '../world/CoalHeat';
 
 export interface SceneState {
   readonly mode: GameMode;
@@ -36,6 +37,7 @@ export interface SceneState {
   readonly hole: HoleSpawn | null;
   /** Show the hidden hole's marker (H secret). */
   readonly holeRevealed: boolean;
+  readonly coalHeat: CoalHeat;
 }
 
 const TILT = THREE.MathUtils.degToRad(17);
@@ -357,6 +359,9 @@ export class Renderer implements Effects {
   shards(px: number, py: number, colors: readonly number[], count: number, power: number): void {
     this.particles.burst(toWorldX(px), toWorldY(py), colors, count, power);
   }
+  smoke(px: number, py: number, heat: number): void {
+    this.particles.smoke(toWorldX(px), toWorldY(py), heat);
+  }
   debris(px: number, py: number): void {
     const c = this.dirtView.colorAt(px, py);
     for (let i = 0; i < 3; i++) {
@@ -488,7 +493,7 @@ export class Renderer implements Effects {
     this.adaptQuality();
     const tick = s.tick;
     this.syncBiome(s.round);
-    this.dirtView.sync(s.round);
+    this.dirtView.sync(s.round, s.coalHeat);
     this.floodView.sync(s.flood, s.hole, s.holeRevealed, this.frame);
     this.syncFlowers(s.round);
     this.syncShootingStar(s);

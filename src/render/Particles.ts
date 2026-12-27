@@ -13,6 +13,8 @@ export class Particles {
   private readonly maxLife = new Float32Array(MAX);
   private readonly size = new Float32Array(MAX);
   private readonly floor = new Float32Array(MAX);
+  /** Per-particle gravity; smoke uses a negative value so it drifts upward. */
+  private readonly grav = new Float32Array(MAX);
   private next = 0;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -32,7 +34,19 @@ export class Particles {
     }
   }
 
-  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, size: number, life: number, floor: number): void {
+  spawn(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    color: number,
+    size: number,
+    life: number,
+    floor: number,
+    grav = 0.0065,
+  ): void {
     const i = this.next;
     this.next = (this.next + 1) % MAX;
     this.pos.set([x, y, z], i * 3);
@@ -41,9 +55,29 @@ export class Particles {
     this.life[i] = this.maxLife[i] = life;
     this.size[i] = size;
     this.floor[i] = floor;
+    this.grav[i] = grav;
     this.mesh.setColorAt(i, this.col.setHex(color));
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.mesh.visible = true;
+  }
+
+  /** Rising grey/ember puff used by heated coal. */
+  smoke(x: number, y: number, heat: number): void {
+    const ember = heat > 0.55;
+    const color = ember ? (Math.random() < 0.45 ? 0xff6a22 : 0x6a3030) : Math.random() < 0.5 ? 0x4a4a50 : 0x2e2e34;
+    this.spawn(
+      x + (Math.random() - 0.5) * 0.35,
+      y + (Math.random() - 0.5) * 0.2,
+      0.28 + Math.random() * 0.2,
+      (Math.random() - 0.5) * 0.02,
+      0.018 + Math.random() * 0.02,
+      (Math.random() - 0.5) * 0.015,
+      color,
+      0.08 + Math.random() * 0.08 + heat * 0.04,
+      28 + Math.random() * 22,
+      y - 2,
+      -0.0012,
+    );
   }
 
   burst(x: number, y: number, colors: readonly number[], count: number, power: number): void {
@@ -74,7 +108,7 @@ export class Particles {
       any = true;
       this.life[i]--;
       const o = i * 3;
-      this.vel[o + 1] -= 0.0065;
+      this.vel[o + 1] -= this.grav[i];
       this.pos[o] += this.vel[o];
       this.pos[o + 1] += this.vel[o + 1];
       this.pos[o + 2] += this.vel[o + 2];
