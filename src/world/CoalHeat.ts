@@ -3,10 +3,9 @@ import type { DirtGrid } from './DirtGrid';
 import { SH, SW } from './DirtGrid';
 import type { Flood } from './Flood';
 
-/** Ticks a newly lit coal cell waits before heating its orthogonal solid neighbors. */
-export const HEAT_SPREAD_DELAY = 54;
-/** Heat added each tick after ignition, so cells brighten over about a second and a half. */
-const HEAT_RAMP = 1 / 96;
+/** 60 Hz ticks for a square to go from cold coal to a magma look (~2.5s). */
+export const HEAT_FULL_TICKS = 150;
+const HEAT_RAMP = 1 / HEAT_FULL_TICKS;
 const SKY_SY = (DIRT_TOP_ROW * CELL) / SUB;
 
 export interface FireHit {
@@ -17,10 +16,10 @@ export interface FireHit {
 }
 
 /**
- * Heat on coal-round cells. Solid coal next to magma, or coal touched by Fygar
- * fire, ignites and stays hot for the rest of the round. Heat then walks to
- * orthogonally adjacent solid coal after a short delay and never jumps an open
- * tunnel. A cell that has been heated stays lethal even if it is later dug.
+ * Visual heating on coal-round cells. Only coal directly beside magma, or coal
+ * touched by Fygar fire, begins to warm. A square takes about 2.5 seconds to
+ * look magma-hot; only then may it slowly warm the coal next to it, so the
+ * front creeps. Heat is not a kill zone.
  */
 export class CoalHeat {
   readonly heat = new Float32Array(COLS * ROWS);
@@ -43,28 +42,13 @@ export class CoalHeat {
     this.version++;
   }
 
-  hot(c: number, r: number): boolean {
-    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return false;
-    return this.heat[r * COLS + c] > 0;
-  }
-
   heatAt(c: number, r: number): number {
     if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return 0;
     return this.heat[r * COLS + c];
   }
 
-  /** True if the 16x16 body occupies or stands on a heated cell. */
-  burns(x: number, y: number): boolean {
-    const c0 = Math.floor(x / CELL);
-    const r0 = Math.floor(y / CELL);
-    const c1 = Math.floor((x + CELL - 0.01) / CELL);
-    const r1 = Math.floor((y + CELL - 0.01) / CELL);
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) if (this.hot(c, r)) return true;
-    }
-    const feetR = Math.floor((y + CELL) / CELL);
-    const midC = Math.floor((x + CELL / 2) / CELL);
-    return this.hot(midC, feetR);
+  molten(c: number, r: number): boolean {
+    return this.heatAt(c, r) >= 1;
   }
 
   ignite(c: number, r: number): boolean {
@@ -72,7 +56,7 @@ export class CoalHeat {
     const i = r * COLS + c;
     if (this.age[i] >= 0) return false;
     this.age[i] = 0;
-    this.heat[i] = 0.2;
+    this.heat[i] = 0.04;
     this.version++;
     return true;
   }
@@ -127,12 +111,10 @@ export class CoalHeat {
     }
   }
 
+  /** Only fully magma-like squares may start the next coal square warming. */
   private spread(dirt: DirtGrid): void {
-    const lit: number[] = [];
-    for (let i = 0; i < this.age.length; i++) {
-      if (this.age[i] >= HEAT_SPREAD_DELAY) lit.push(i);
-    }
-    for (const i of lit) {
+    for (let i = 0; i < this.heat.length; i++) {
+      if (this.heat[i] < 1) continue;
       const c = i % COLS;
       const r = (i - c) / COLS;
       this.trySpread(dirt, c + 1, r);

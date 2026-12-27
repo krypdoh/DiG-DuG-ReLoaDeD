@@ -782,7 +782,7 @@ export class Game implements GameCtx, SceneState {
         this.player.update(this, input);
         for (const r of this.rocks) r.update(this);
         this.revealGems();
-        this.tickCoal(false);
+        this.tickCoal();
         if (this.player.deathT === 80 && this.player.deathCause !== 'rock') {
           this.fx.shards(this.player.cx, this.player.cy, HERO_SHARDS, 50, 1.2);
         }
@@ -932,7 +932,7 @@ export class Game implements GameCtx, SceneState {
     for (const r of this.rocks) r.update(this);
     this.revealGems();
     this.tickHole();
-    this.tickCoal(true);
+    this.tickCoal();
 
     if (p.state === 'alive') {
       for (const e of this.enemies) {
@@ -1358,8 +1358,8 @@ export class Game implements GameCtx, SceneState {
     }
   }
 
-  /** Coal heat: magma and Fygar fire ignite solid coal, heat spreads, hot cells smoke and kill. */
-  private tickCoal(lethal: boolean): void {
+  /** Coal heat: magma and Fygar fire slowly redden coal; smoke and flicker are visual only. */
+  private tickCoal(): void {
     if (!this.coalHeat.active) return;
     const fires: FireHit[] = [];
     for (const e of this.enemies) {
@@ -1369,24 +1369,15 @@ export class Game implements GameCtx, SceneState {
       }
     }
     this.coalHeat.update(this.dirt, this.flood, fires);
-    if (this.tick % 3 === 0) {
+    if (this.tick % 2 === 0) {
       for (let r = 2; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           const h = this.coalHeat.heatAt(c, r);
           if (h <= 0) continue;
-          if ((c * 3 + r * 5 + this.tick) % 11 !== 0) continue;
-          this.fx.smoke(c * CELL + 8, r * CELL + 6, h);
+          if ((c * 3 + r * 5 + this.tick) % 7 !== 0) continue;
+          this.fx.smoke(c * CELL + 4 + ((this.tick + c) % 8), r * CELL + 4 + ((this.tick + r) % 8), h);
         }
       }
-    }
-    if (!lethal) return;
-    const p = this.player;
-    if (p.state === 'alive' && this.coalHeat.burns(p.x, p.y)) this.killPlayer('heat');
-    for (const e of this.enemies) {
-      if (!e.active || e.state === 'crushed') continue;
-      if (!this.coalHeat.burns(e.x, e.y)) continue;
-      e.state = 'dead';
-      this.fx.shards(e.cx, e.cy, [0xff6a22, 0x3a3a40, 0xffc060, 0x1a1a1e], 30, 1);
     }
   }
 

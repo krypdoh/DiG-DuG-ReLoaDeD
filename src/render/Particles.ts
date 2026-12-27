@@ -63,8 +63,16 @@ export class Particles {
 
   /** Rising grey/ember puff used by heated coal. */
   smoke(x: number, y: number, heat: number): void {
-    const ember = heat > 0.55;
-    const color = ember ? (Math.random() < 0.45 ? 0xff6a22 : 0x6a3030) : Math.random() < 0.5 ? 0x4a4a50 : 0x2e2e34;
+    const ember = heat > 0.4 && Math.random() < 0.35 + heat * 0.4;
+    const color = ember
+      ? Math.random() < 0.4
+        ? 0xffe08a
+        : Math.random() < 0.5
+          ? 0xff6a22
+          : 0xff3a10
+      : Math.random() < 0.5
+        ? 0x4a4a50
+        : 0x2e2e34;
     this.spawn(
       x + (Math.random() - 0.5) * 0.35,
       y + (Math.random() - 0.5) * 0.2,

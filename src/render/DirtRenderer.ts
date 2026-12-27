@@ -78,6 +78,7 @@ export class DirtRenderer {
   private readonly graffitiCanvas: HTMLCanvasElement;
   private version = -1;
   private heatVersion = -1;
+  private heatTick = -1;
   private readonly lastHeat = new Float32Array(COLS * ROWS);
   private graffitiPaint: GraffitiPaint | null = null;
   private graffitiRound = 1;
@@ -216,18 +217,21 @@ export class DirtRenderer {
     this.lastHeat.fill(0);
   }
 
-  /** Shift closed voxels in heated coal cells toward glowing red/orange. */
-  applyHeat(heat: CoalHeat | null): void {
+  /** Paint catching coal with cracks, seams, embers, and flicker instead of a flat recolor. */
+  applyHeat(heat: CoalHeat | null, tick = 0): void {
     const ver = heat?.active ? heat.version : 0;
-    if (ver === this.heatVersion) return;
+    const flicker = heat?.active ? Math.floor(tick / 3) : 0;
+    if (ver === this.heatVersion && flicker === this.heatTick) return;
     this.heatVersion = ver;
+    this.heatTick = flicker;
     const ctx = this.backCanvas.getContext('2d')!;
     let painted = false;
     for (let r = DIRT_TOP_ROW; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const h = heat?.active ? heat.heatAt(c, r) : 0;
         const iCell = r * COLS + c;
-        if (h === this.lastHeat[iCell]) continue;
+        const was = this.lastHeat[iCell];
+        if (h === was && h <= 0) continue;
         this.lastHeat[iCell] = h;
         const sx0 = c * CELL_SUBS;
         const sy0 = r * CELL_SUBS;
@@ -235,7 +239,7 @@ export class DirtRenderer {
           if (sy < TOP_SY) continue;
           for (let sx = sx0; sx < sx0 + CELL_SUBS && sx < SW; sx++) {
             const i = sy * SW + sx;
-            const col = h > 0 ? heatTint(this.baseColor[i], h) : this.baseColor[i];
+            const col = h > 0 ? coalCatchingFire(this.baseColor[i], h, sx, sy, tick) : this.baseColor[i];
             if (col === this.blockColor[i]) continue;
             this.blockColor[i] = col;
             const o = this.plateOffset(sx, sy);
@@ -395,13 +399,13 @@ export class DirtRenderer {
     return this.blockColor[sy * SW + sx] || this.colors[this.stratumOfSub[sy * SW + sx]];
   }
 
-  sync(round: number, heat: CoalHeat | null = null): void {
+  sync(round: number, heat: CoalHeat | null = null, tick = 0): void {
     if (this.version !== this.dirt.version) {
       this.rebuild(round);
-      this.applyHeat(heat);
+      this.applyHeat(heat, tick);
       return;
     }
-    this.applyHeat(heat);
+    this.applyHeat(heat, tick);
     if (!this.dirt.dirty.length) return;
     const touched = new Set<number>();
     for (const i of this.dirt.dirty) {
@@ -422,11 +426,27 @@ export class DirtRenderer {
   }
 }
 
-function heatTint(base: number, heat: number): number {
-  const t = Math.min(1, Math.max(0, heat));
-  const glow = t < 0.55 ? 0xc42810 : 0xff8a28;
-  const mix = 0.35 + t * 0.65;
-  return lerpHex(base, glow, mix);
+function coalCatchingFire(base: number, heat: number, sx: number, sy: number, tick: number): number {
+  const n1 = hash(sx, sy, 11);
+  const n2 = hash(sx, sy, 29);
+  const n3 = hash(sx, sy, 47);
+  const seam = n2 > 0.76 || ((sx * 3 + sy * 5) % 7 === 0 && n1 > 0.42);
+  const ember = n3 > 0.93;
+  const lag = n1 * 0.32;
+  const local = Math.max(0, Math.min(1, (heat - lag) / Math.max(0.22, 1 - lag * 0.6)));
+  const flick = 0.8 + 0.2 * Math.sin(tick * 0.27 + n1 * 11 + n2 * 6);
+  if (local <= 0.03) return shade(base, 0.92 + n1 * 0.08);
+  if (ember && local > 0.28) {
+    const spark = flick > 0.94 ? 0xffe6a0 : flick > 0.88 ? 0xff8a28 : 0xff4a14;
+    return lerpHex(base, spark, Math.min(1, 0.45 + local * 0.55 * flick));
+  }
+  if (seam) {
+    const glow = local < 0.35 ? 0x6a140c : local < 0.7 ? 0xc42810 : 0xff6a1c;
+    return lerpHex(shade(base, 0.55), glow, Math.min(1, (0.28 + local * 0.72) * flick));
+  }
+  const body = local < 0.35 ? 0x3a1210 : local < 0.7 ? 0x7a1c10 : 0xb02c12;
+  const mix = Math.min(0.88, local * (0.28 + n1 * 0.42) * flick);
+  return lerpHex(base, body, mix);
 }
 
 function lerpHex(a: number, b: number, t: number): number {

@@ -17,7 +17,7 @@ export interface Effects {
   shake(amount: number): void;
 }
 
-export type DeathCause = 'enemy' | 'fire' | 'rock' | 'water' | 'magma' | 'heat';
+export type DeathCause = 'enemy' | 'fire' | 'rock' | 'water' | 'magma';
 
 export type GameMode =
   | 'title'

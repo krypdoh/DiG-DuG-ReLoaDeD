@@ -493,7 +493,7 @@ export class Renderer implements Effects {
     this.adaptQuality();
     const tick = s.tick;
     this.syncBiome(s.round);
-    this.dirtView.sync(s.round, s.coalHeat);
+    this.dirtView.sync(s.round, s.coalHeat, s.tick);
     this.floodView.sync(s.flood, s.hole, s.holeRevealed, this.frame);
     this.syncFlowers(s.round);
     this.syncShootingStar(s);
